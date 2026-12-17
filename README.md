@@ -8,31 +8,55 @@ OverGuide uses the classic View system: Fragments, XML layouts, ViewBinding and 
 
 ## How a screen gets its data
 
-The hero list shows the flow used by every screen:
+The hero list illustrates the request and state management pattern used by the list screens (heroes, maps and patch notes):
 
 1. [`HeroesFragment`](app/src/main/java/fingerfire/com/overguide/features/heroes/ui/HeroesFragment.kt) checks for a network connection, starts observing the ViewModel with `viewLifecycleOwner`, and calls `getHeroes()`.
 2. [`HeroesViewModel`](app/src/main/java/fingerfire/com/overguide/features/heroes/ui/HeroesViewModel.kt) launches a coroutine in `viewModelScope` and asks the repository for the list.
 3. [`HeroesRepository`](app/src/main/java/fingerfire/com/overguide/features/heroes/data/repository/HeroesRepository.kt) calls the Retrofit service [`OwApi`](app/src/main/java/fingerfire/com/overguide/api/OwApi.kt).
-4. The ViewModel posts a [`HeroesViewState`](app/src/main/java/fingerfire/com/overguide/features/heroes/ui/viewstate/HeroesViewState.kt), a `data class` with the list and a `failure` flag.
-5. The Fragment renders the list in a two-column `RecyclerView`, or shows an error dialog.
+4. When the response is successful, the ViewModel posts a [`HeroesViewState`](app/src/main/java/fingerfire/com/overguide/features/heroes/ui/viewstate/HeroesViewState.kt), a `data class` with the list and a `failure` flag.
+5. The Fragment renders the list in a two-column `RecyclerView`, or shows an error dialog when the state has `failure` set.
 
 Tapping a hero navigates to [`HeroesDetailFragment`](app/src/main/java/fingerfire/com/overguide/features/heroes/ui/HeroesDetailFragment.kt) with the hero id, passed with Safe Args. The detail screen loads that hero and splits it into three tabs in a `ViewPager2`: profile, abilities and story. The abilities tab plays each ability video with Media3 ExoPlayer and releases the player in `onDestroy`.
 
+### Responses and errors
+
+The list and detail requests are declared differently in `OwApi`, and that changes what can fail and where:
+
+- **List requests** (`/heroes`, `/maps`, `/patchs`) return Retrofit's `Response<T>`. The ViewModel reads the status itself: a successful response with a body becomes the list, and an HTTP error that comes with an error body becomes `failure = true`. An HTTP error without a body posts no state.
+- **The detail request** (`heroes/{id}`) returns the model directly. In this form Retrofit throws an `HttpException` for any HTTP error. `HeroesDetailViewModel` does not catch it and its `LiveData` has no failure state.
+- **Transport errors**, such as a lost connection, a timeout or JSON that cannot be parsed, are thrown as exceptions by the suspend call, in both forms. No ViewModel catches them yet. The list Fragments check connectivity before the first request, which covers opening a screen offline but not a connection lost during the request.
+
+Handling HTTP errors in the detail screen and transport errors in every screen is not implemented yet.
+
 ## Architecture
 
-A single `:app` module organised by feature. Each feature has a data layer (repository and API responses), a Koin module and a UI layer with Fragments, adapters, ViewModels and view states. There is no separate domain layer: the ViewModels call the repositories directly.
+A single `:app` module organised by feature. Each feature has a data layer (repository and API responses), Koin modules and a UI layer with Fragments, adapters, ViewModels and view states. There is no separate domain layer: the ViewModels call the repositories directly.
+
+The source code is in [`app/src/main/java/fingerfire/com/overguide`](app/src/main/java/fingerfire/com/overguide):
 
 ```
-app/src/main/java/fingerfire/com/overguide/
-├── api/            OwApi: the Retrofit service
-├── network/        Retrofit and OkHttp setup (Gson converter)
-├── di/             app-wide Koin modules
-├── extensions/     connectivity check, error dialog and AdMob banner helpers
+overguide/
+├── api/
+├── network/
+├── di/
+├── extensions/
 └── features/
-    ├── heroes/     data/ (repository, responses) · di/ · ui/ (Fragments, adapters, ViewModels, view states)
-    ├── maps/       same structure
-    └── patchs/     same structure (patch notes)
+    ├── heroes/
+    │   ├── data/
+    │   ├── di/
+    │   └── ui/
+    ├── maps/
+    └── patchs/
 ```
+
+- `api/`: `OwApi`, the Retrofit service.
+- `network/`: Retrofit and OkHttp setup, with the Gson converter.
+- `di/`: app-wide Koin modules.
+- `extensions/`: the connectivity check, the error dialog and the AdMob banner helper.
+- `features/`: one package per feature (heroes, maps, patch notes), each with the same three parts:
+  - `data/`: the repository and the API response models;
+  - `di/`: the feature's Koin modules;
+  - `ui/`: Fragments, RecyclerView adapters, ViewModels and view states.
 
 [`MainActivity`](app/src/main/java/fingerfire/com/overguide/MainActivity.kt) hosts a `NavHostFragment` with a bottom navigation bar for heroes, maps and patch notes. The bar is hidden on detail screens. The navigation graphs are in `res/navigation`.
 
@@ -60,7 +84,7 @@ BASE_URL=https://your-api.example/
 
 The service must answer `GET /heroes`, `GET /heroes/{id}`, `GET /maps` and `GET /patchs` with the JSON shapes in the `data/response` packages.
 
-The build script also defines a release signing configuration that reads `storeFile`, `storePassword`, `keyAlias` and `keyPassword` as Gradle properties. Gradle evaluates it for every build, so define these four properties (for example in your user-level `gradle.properties`) before building, even for debug.
+The build script also defines a release signing configuration that reads `storeFile`, `storePassword`, `keyAlias` and `keyPassword` as Gradle properties. Gradle configures this block for every build type, so expect to define these four properties (for example in your user-level `gradle.properties`) even for a debug build.
 
 Then open the project in a recent Android Studio with JDK 17 and run the `app` configuration.
 
