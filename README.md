@@ -79,7 +79,7 @@ overguide/
 The app talks to a REST API that is not part of this repository. It reads the API address at build time from `local.properties`:
 
 ```properties
-BASE_URL=https://your-api.example/
+BASE_URL=https://example.org/
 ```
 
 The service must answer `GET /heroes`, `GET /heroes/{id}`, `GET /maps` and `GET /patchs` with the JSON shapes in the `data/response` packages.
