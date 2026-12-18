@@ -20,13 +20,23 @@ Tapping a hero navigates to [`HeroesDetailFragment`](app/src/main/java/fingerfir
 
 ### Responses and errors
 
-The list and detail requests are declared differently in `OwApi`, and that changes what can fail and where:
+The list and detail requests are declared differently in `OwApi`:
 
-- **List requests** (`/heroes`, `/maps`, `/patchs`) return Retrofit's `Response<T>`. The ViewModel reads the status itself: a successful response with a body becomes the list, and an HTTP error that comes with an error body becomes `failure = true`. An HTTP error without a body posts no state.
-- **The detail request** (`heroes/{id}`) returns the model directly. In this form Retrofit throws an `HttpException` for any HTTP error. `HeroesDetailViewModel` does not catch it and its `LiveData` has no failure state.
-- **Transport errors**, such as a lost connection, a timeout or JSON that cannot be parsed, are thrown as exceptions by the suspend call, in both forms. No ViewModel catches them yet. The list Fragments check connectivity before the first request, which covers opening a screen offline but not a connection lost during the request.
+- **List requests** (`/heroes`, `/maps`, `/patchs`) return Retrofit's `Response<T>`, so the ViewModel receives the HTTP status as data and decides what to post.
+- **The detail request** (`heroes/{id}`) returns the model directly, so there is no `Response` object to inspect in the ViewModel.
 
-Handling HTTP errors in the detail screen and transport errors in every screen is not implemented yet.
+What can fail falls into three categories.
+
+**HTTP errors.** The server answers with a failure status.
+
+- In the list ViewModels the condition is: if `isSuccessful` and `body() != null`, post the list; otherwise, if `errorBody() != null`, post `failure = true`. When neither check passes, no state is posted. A `null` body on a successful response is one example. An empty error body is not the same as a `null` reference, so an empty body may still lead to `failure = true`.
+- In the detail screen Retrofit raises the HTTP error as an `HttpException` from the suspend call. `HeroesDetailViewModel` does not catch it, and its `LiveData` has no failure state.
+
+**Transport errors.** The response does not arrive, for example a lost connection or a timeout. The suspend call throws an exception in both the list and the detail form, and no ViewModel catches it yet. The list Fragments check connectivity before the first request. That covers opening a screen offline, but not a connection lost during the request.
+
+**Deserialization errors.** The response arrives, but its JSON is invalid or does not match the models in `data/response`. The Gson converter runs as part of the call, so the failure also surfaces as an exception from the suspend call, and it is not caught either.
+
+None of the ViewModels handle transport or deserialization errors yet, and the detail screen does not handle HTTP errors.
 
 ## Architecture
 
